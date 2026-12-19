@@ -1,0 +1,52 @@
+# Binaries
+bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test binaries
+*.test
+
+# Go workspace file
+go.work
+
+# Vendor directory (if using vendoring)
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Config backups
+*.bak
+*.backup
+
+# Live config (real fleet addresses) — commit harp.example.yaml instead
+configs/harp.yaml
+
+# Logs
+*.log
+
+# Temporary files
+tmp/
+temp/
+
+# Local Go build cache (GOCACHE)
+.gocache/
+
+# Sandbox ACL repair reports (diagnose-windows-sandbox-acl skill)
+.acl-reports/
+# Local rollback artifacts (pre-refactor binary/config pairs)
+bin/*-prev.exe
+configs/*-prev.yaml
+
+# timestamped config backups written by the admin reload
+configs/*.bak-*
