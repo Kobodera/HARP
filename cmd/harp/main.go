@@ -73,6 +73,8 @@ func main() {
 	srv.SetDashboard(admn.DashboardHandler())
 	// Active health probes (DESIGN §8.1): the first probe fires immediately
 	// so startup learns the fleet's truth fast; the loops run until shutdown.
+	// The scheduler keeps ctx so a config reload re-arms probes on the new fleet.
+	sched.SetProbeContext(ctx)
 	srv.StartProbes(ctx)
 
 	// HTTP server timeouts: ReadHeaderTimeout guards slowloris; ReadTimeout

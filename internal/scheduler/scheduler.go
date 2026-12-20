@@ -127,6 +127,12 @@ type Scheduler struct {
 
 	mu      sync.Mutex
 	waiters []*waiter // FIFO
+
+	// probeCtx owns the active health-probe loops. Set once at startup via
+	// SetProbeContext; Reload re-arms probes on the freshly built fleet with
+	// it so a config swap never leaves the pool dark. Nil (test harnesses)
+	// leaves probe lifecycle to the caller.
+	probeCtx context.Context
 }
 
 // New builds the scheduler from validated config.
@@ -137,6 +143,12 @@ func New(cfg *config.Config) (*Scheduler, error) {
 	s.aff = NewAffinityCache(cfg.AffinityEnabled(), cfg.AffinityTTL(), cfg.Affinity.MaxEntries)
 	return s, nil
 }
+
+// SetProbeContext records the context that owns the active health-probe
+// loops. Call it once at startup, before serving. Reload re-arms probes on
+// the post-swap fleet with it; a nil ctx disables re-arming (in-process test
+// harnesses drive probes manually via probeOnce).
+func (s *Scheduler) SetProbeContext(ctx context.Context) { s.probeCtx = ctx }
 
 // rawBaseURLs returns the node's configured base URLs in their raw form
 // (what the operator typed), falling back to the normalized endpoints when
@@ -301,10 +313,13 @@ func (s *Scheduler) Reload(cfg *config.Config) (res ReloadResult, err error) {
 		cand.byID[nb.ID] = nb // reuse the live instance
 		res.Reused = append(res.Reused, nb.ID)
 	}
-	// Retire the old fleet: stop probes on anything not carried over.
+	// Retire the old fleet: cancel every old instance's probe loop. A
+	// carried-over backend hands its state to the fresh instance (re-armed
+	// below); a removed one is gone for good. Either way the old goroutine
+	// must stop, or it keeps probing an object no longer in the fleet.
 	for _, ob := range old.backends {
+		ob.StopProbes()
 		if cand.byID[ob.ID] == nil {
-			ob.StopProbes()
 			res.Retired = append(res.Retired, ob.ID)
 		}
 	}
@@ -356,6 +371,17 @@ func (s *Scheduler) Reload(cfg *config.Config) (res ReloadResult, err error) {
 	}
 	s.aff.mu.Unlock()
 	s.aff.RetainFor(validIDs)
+
+	// Re-arm health probes on the live fleet. buildFleet hands back fresh
+	// Backend objects with no probe goroutine, and the retired instances above
+	// just had theirs cancelled - without this the post-reload fleet goes
+	// dark: no active health checks, and an open circuit never runs its
+	// half-open trial to recover (DESIGN 8.1).
+	if s.probeCtx != nil {
+		for _, nb := range cand.backends {
+			nb.StartProbes(s.probeCtx)
+		}
+	}
 
 	return res, nil
 }
