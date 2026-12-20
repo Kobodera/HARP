@@ -94,7 +94,7 @@ pools:
 	p := startProxy(t, cfg)
 	p.startProbes()
 
-	waitState(t, p, "qwen-pool/dead", "open", 5*time.Second)
+	waitState(t, p, "qwen-pool/dead", "down", 5*time.Second)
 	if s, _ := backendState(t, p, "qwen-pool/alive"); s != "up" {
 		t.Errorf("alive state = %q, want up", s)
 	}
@@ -136,8 +136,8 @@ pools:
 			t.Fatalf("round %d: status %d (%s), want 502", i, resp.StatusCode, data)
 		}
 	}
-	waitState(t, p, "qwen-pool/dead1", "open", 2*time.Second)
-	waitState(t, p, "qwen-pool/dead2", "open", 2*time.Second)
+	waitState(t, p, "qwen-pool/dead1", "down", 2*time.Second)
+	waitState(t, p, "qwen-pool/dead2", "down", 2*time.Second)
 
 	// Round 4: no routable backend → 503 circuit_open, immediately.
 	start := time.Now()
@@ -186,7 +186,7 @@ pools:
 			t.Fatalf("request %d: status %d, want 502 backend_unavailable", i, resp.StatusCode)
 		}
 	}
-	waitState(t, p, "dead-pin/dead", "open", 2*time.Second)
+	waitState(t, p, "dead-pin/dead", "down", 2*time.Second)
 
 	// The fourth: immediate 502 circuit_open, and alive is never touched.
 	start := time.Now()
@@ -355,7 +355,7 @@ pools:
 			t.Fatalf("request %d: status %d, want 500 relayed", i, resp.StatusCode)
 		}
 	}
-	waitState(t, p, "bad-pin/bad", "open", 2*time.Second)
+	waitState(t, p, "bad-pin/bad", "down", 2*time.Second)
 	resp, data := post(t, p, "bad-pin")
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status %d (%s), want 503 circuit_open", resp.StatusCode, data)

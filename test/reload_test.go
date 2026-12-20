@@ -72,15 +72,15 @@ pools:
 	for i := 0; i < 4; i++ {
 		postRaw(t, p, chatBody("qwen-pool"))
 	}
-	waitState(t, p, "qwen-pool/dead", "open", 3*time.Second)
+	waitState(t, p, "qwen-pool/dead", "down", 3*time.Second)
 
 	// Reload with an identical fleet definition (only a comment-level
 	// change would do; we re-emit the same nodes).
 	reloadTo(t, p, cfgText)
 
 	// The dead node must still be parked — reload did not forgive it.
-	if s, _ := backendState(t, p, "qwen-pool/dead"); s != "open" {
-		t.Fatalf("dead node state after reload = %q, want open (state must survive)", s)
+	if s, _ := backendState(t, p, "qwen-pool/dead"); s != "down" {
+		t.Fatalf("dead node state after reload = %q, want down (state must survive)", s)
 	}
 	// And traffic still flows through the alive node.
 	resp, data := postRaw(t, p, chatBody("qwen-pool"))

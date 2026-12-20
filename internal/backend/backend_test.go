@@ -78,7 +78,7 @@ func TestBreakerCycle(t *testing.T) {
 	}
 	b.probeOnce(ctx)
 	if b.State() != CircuitOpen || b.Routable() {
-		t.Fatalf("after 2 failed probes: state %v, want open", b.State())
+		t.Fatalf("after 2 failed probes: state %v, want down", b.State())
 	}
 
 	// Cooldown elapses → the next probe is the half-open trial; a failed
@@ -90,11 +90,11 @@ func TestBreakerCycle(t *testing.T) {
 	go func() { b.probeOnce(ctx); close(done) }()
 	time.Sleep(60 * time.Millisecond) // probe is blocked inside the handler
 	if b.State() != CircuitHalfOpen {
-		t.Fatalf("state during trial probe = %v, want half_open", b.State())
+		t.Fatalf("state during trial probe = %v, want testing", b.State())
 	}
 	<-done
 	if b.State() != CircuitOpen {
-		t.Fatalf("after failed trial: state %v, want open", b.State())
+		t.Fatalf("after failed trial: state %v, want down", b.State())
 	}
 	block.Store(false)
 
@@ -122,13 +122,13 @@ func TestBreakerCycle(t *testing.T) {
 	}
 	b.MarkFinished("", ClassTransport, "x")
 	if b.State() != CircuitOpen {
-		t.Fatalf("after 3 transport failures: state %v, want open", b.State())
+		t.Fatalf("after 3 transport failures: state %v, want down", b.State())
 	}
 
 	// ClassClient is neutral.
 	b.MarkFinished("", ClassClient, "")
 	if b.State() != CircuitOpen {
-		t.Fatalf("client disconnect changed state: %v, want open", b.State())
+		t.Fatalf("client disconnect changed state: %v, want down", b.State())
 	}
 
 	// An in-flight success closes the circuit.
@@ -145,7 +145,7 @@ func TestBreakerCycle(t *testing.T) {
 	}
 	b.MarkFinished("", ClassServer, "500")
 	if b.State() != CircuitOpen {
-		t.Fatalf("after 3 server failures: state %v, want open", b.State())
+		t.Fatalf("after 3 server failures: state %v, want down", b.State())
 	}
 }
 

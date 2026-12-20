@@ -347,7 +347,7 @@ pools:
 		served[resp.Header.Get("X-Harp-Backend")]++
 		resp.Body.Close()
 	}
-	waitState(t, p, "qwen-pool/victim", "open", 3*time.Second)
+	waitState(t, p, "qwen-pool/victim", "down", 3*time.Second)
 	if served["qwen-pool/rescue"] == 0 {
 		t.Fatalf("no traffic reached rescue during kill window (served: %v)", served)
 	}

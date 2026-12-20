@@ -1189,8 +1189,8 @@ pools:
 	}
 	json.Unmarshal(data, &st)
 	for _, b := range st.Backends {
-		if b["id"] == "qwen-pool/dead" && b["state"] != "open" {
-			t.Errorf("dead backend state = %v, want open", b["state"])
+		if b["id"] == "qwen-pool/dead" && b["state"] != "down" {
+			t.Errorf("dead backend state = %v, want down", b["state"])
 		}
 	}
 }

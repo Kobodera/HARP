@@ -40,13 +40,15 @@ const (
 	CircuitHalfOpen                     // cooldown elapsed; probes decide, traffic stays out
 )
 
-// String renders the state for /status.
+// String renders the state for /status. The labels are operator-facing:
+// "down" is the parked-after-failures state (was "open"), "testing" is the
+// brief half-open trial probe (was "half_open").
 func (s CircuitState) String() string {
 	switch s {
 	case CircuitOpen:
-		return "open"
+		return "down"
 	case CircuitHalfOpen:
-		return "half_open"
+		return "testing"
 	default:
 		return "up"
 	}

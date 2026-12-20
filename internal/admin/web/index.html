@@ -47,7 +47,7 @@
   .state { display: inline-block; padding: 1px 9px; border-radius: 20px;
            font-size: 11.5px; font-weight: 600; letter-spacing: .4px; }
   .state.up { background: rgba(61,214,140,.14); color: var(--up); }
-  .state.open, .state.half_open { background: rgba(242,85,90,.14); color: var(--down); }
+  .state.down, .state.testing { background: rgba(242,85,90,.14); color: var(--down); }
   .state.disabled { background: rgba(139,150,176,.14); color: var(--dim); }
   .bar { width: 90px; height: 8px; background: var(--panel2); border-radius: 4px;
          overflow: hidden; display: inline-block; vertical-align: middle; }
@@ -214,7 +214,7 @@ function showMsg(m) { $('msg').textContent = m; $('msg').style.display = 'block'
   setTimeout(() => { $('msg').style.display = 'none'; }, 4000); }
 
 function stateBadge(st) {
-  const cls = st === 'up' ? 'up' : (st === 'disabled' ? 'disabled' : 'open');
+  const cls = st === 'up' ? 'up' : (st === 'disabled' ? 'disabled' : (st === 'testing' ? 'testing' : 'down'));
   return `<span class="state ${cls}">${esc(st)}</span>`;
 }
 
