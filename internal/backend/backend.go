@@ -86,7 +86,8 @@ type Params struct {
 	DialTimeout    time.Duration
 	HealthPath     string // explicit probe path (server-root relative); "" → derived
 	Compat         Compat
-	ForceEffort    string // fixed reasoning_effort stamped onto every request; "" = passthrough
+	ForceEffort    string // node-level override: stamps reasoning_effort on every request; "" = use DefaultEffort or caller
+	DefaultEffort  string // pool-level default: used when ForceEffort is empty and caller didn't send reasoning_effort; "" = passthrough
 	Health         HealthConfig
 	Log            *slog.Logger // optional; records circuit transitions
 }
@@ -100,7 +101,8 @@ type Backend struct {
 	Model          string // canonical model id sent on the wire to this node
 	MaxConcurrency int
 	HealthPath     string
-	ForceEffort    string // fixed reasoning_effort for every request; "" = passthrough
+	ForceEffort    string // node-level override: stamps reasoning_effort on every request; "" = use DefaultEffort or caller
+	DefaultEffort  string // pool-level default: used when ForceEffort is empty and caller didn't send reasoning_effort; "" = passthrough
 
 	compat Compat
 	health HealthConfig
@@ -114,20 +116,21 @@ type Backend struct {
 	// probeTargets, when set, replaces the derived probe URL list (tests).
 	probeTargets func() []string
 
-	mu          sync.Mutex
-	inflight    int
-	inflightIDs map[string]bool // request ids currently holding a slot (dashboard job list)
-	requests    int64
-	errors      int64
-	reqFails    int
-	probeFails  int
-	state       CircuitState
-	openedAt    time.Time
-	lastProbe   string
-	lastProbeAt time.Time
-	lastErr     string
-	decodeEMA   float64      // rolling decode tokens/s estimate (DESIGN §10)
-	lastGood    atomic.Int32 // index of the endpoint that answered last (-1: none yet)
+	mu            sync.Mutex
+	inflight      int
+	inflightIDs   map[string]bool // request ids currently holding a slot (dashboard job list)
+	requests      int64
+	errors        int64
+	reqFails      int
+	probeFails    int
+	state         CircuitState
+	openedAt      time.Time
+	lastProbe     string
+	lastProbeAt   time.Time
+	lastErr       string
+	decodeEMA     float64      // rolling end-to-end tokens/s (includes prefill; DESIGN §10)
+	decodePureEMA float64      // rolling pure-decode tokens/s (server-reported predicted_per_second)
+	lastGood      atomic.Int32 // index of the endpoint that answered last (-1: none yet)
 
 	onRecovered func() // called (outside mu) when the circuit closes
 
@@ -177,6 +180,7 @@ func New(p Params) (*Backend, error) {
 		MaxConcurrency: p.MaxConcurrency,
 		HealthPath:     p.HealthPath,
 		ForceEffort:    p.ForceEffort,
+		DefaultEffort:  p.DefaultEffort,
 		compat:         p.Compat,
 		health:         p.Health,
 		log:            p.Log,
@@ -375,6 +379,23 @@ func (b *Backend) RecordDecode(tokens int, secs float64) {
 	b.mu.Unlock()
 }
 
+// RecordDecodePure folds a server-reported pure-decode throughput sample
+// into the backend's rolling pure-decode estimate. tps is the value the
+// inference server reported (e.g. llama.cpp's predicted_per_second), which
+// excludes prefill and network overhead. Same EMA smoothing as RecordDecode.
+func (b *Backend) RecordDecodePure(tps float64) {
+	if tps <= 0 {
+		return
+	}
+	b.mu.Lock()
+	if b.decodePureEMA <= 0 {
+		b.decodePureEMA = tps
+	} else {
+		b.decodePureEMA += 0.3 * (tps - b.decodePureEMA)
+	}
+	b.mu.Unlock()
+}
+
 // Inflight reports the current number of running requests (for logging).
 func (b *Backend) Inflight() int {
 	b.mu.Lock()
@@ -569,7 +590,7 @@ func (b *Backend) targetsFor(base string) []string {
 // chat-completions body. It returns the original bytes when nothing
 // applies; unknown fields always pass through untouched.
 func (b *Backend) Translate(body []byte) []byte {
-	if b.compat.MaxTokensField == "" && b.compat.SupportsDeveloperRole == nil && len(b.compat.Thinking) == 0 && b.ForceEffort == "" {
+	if b.compat.MaxTokensField == "" && b.compat.SupportsDeveloperRole == nil && len(b.compat.Thinking) == 0 && b.ForceEffort == "" && b.DefaultEffort == "" {
 		return body
 	}
 	var m map[string]any
@@ -600,12 +621,19 @@ func (b *Backend) Translate(body []byte) []byte {
 			}
 		}
 	}
-	// A forced effort (the node's `effort` field) wins over whatever the
-	// caller sent. Applied before the Thinking map so the map translates
-	// the effective value, not the caller's.
+	// Effort priority (highest to lowest):
+	//   1. Node-level ForceEffort — always overrides everything
+	//   2. Caller's reasoning_effort — used when node has no forced effort
+	//   3. Pool-level DefaultEffort — fills in when neither above applies
+	// Applied before the Thinking map so the map translates the effective value.
 	if b.ForceEffort != "" {
 		m["reasoning_effort"] = b.ForceEffort
 		changed = true
+	} else if b.DefaultEffort != "" {
+		if _, hasCaller := m["reasoning_effort"]; !hasCaller {
+			m["reasoning_effort"] = b.DefaultEffort
+			changed = true
+		}
 	}
 	if len(b.compat.Thinking) > 0 {
 		if effort, ok := m["reasoning_effort"].(string); ok {
@@ -641,25 +669,26 @@ func deepMerge(dst, patch map[string]any) {
 
 // Stats is a snapshot for /status.
 type Stats struct {
-	ID           string
-	Endpoints    []string
-	Inflight     int
-	Capacity     int
-	Weight       float64
-	Requests     int64
-	Errors       int64
-	Model        string
-	State        CircuitState
-	OpenUntil    time.Time
-	ProbeFails   int
-	ReqFails     int
-	LastProbe    string
-	LastProbeAt  time.Time
-	LastErr      string
-	LastEndpoint string   // endpoint that answered last ("" = none yet)
-	DecodeTPS    float64  // rolling decode tokens/s estimate (0 = no samples yet)
-	InflightIDs  []string // request ids currently in flight (dashboard job list)
-	MeasuredWt   float64  // MeasuredWeight() snapshot for status display
+	ID            string
+	Endpoints     []string
+	Inflight      int
+	Capacity      int
+	Weight        float64
+	Requests      int64
+	Errors        int64
+	Model         string
+	State         CircuitState
+	OpenUntil     time.Time
+	ProbeFails    int
+	ReqFails      int
+	LastProbe     string
+	LastProbeAt   time.Time
+	LastErr       string
+	LastEndpoint  string   // endpoint that answered last ("" = none yet)
+	DecodeTPS     float64  // rolling end-to-end tokens/s (includes prefill; 0 = no samples yet)
+	DecodePureTPS float64  // rolling pure-decode tokens/s (server-reported; 0 = no samples yet)
+	InflightIDs   []string // request ids currently in flight (dashboard job list)
+	MeasuredWt    float64  // MeasuredWeight() snapshot for status display
 }
 
 // Stats snapshots the backend's counters under its lock.
@@ -667,25 +696,26 @@ func (b *Backend) Stats() Stats {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return Stats{
-		ID:           b.ID,
-		Endpoints:    append([]string(nil), b.Endpoints...),
-		Inflight:     b.inflight,
-		Capacity:     b.MaxConcurrency,
-		Weight:       b.Weight,
-		Requests:     b.requests,
-		Errors:       b.errors,
-		Model:        b.Model,
-		State:        b.state,
-		OpenUntil:    b.OpenUntilLocked(),
-		ProbeFails:   b.probeFails,
-		ReqFails:     b.reqFails,
-		LastProbe:    b.lastProbe,
-		LastProbeAt:  b.lastProbeAt,
-		LastErr:      b.lastErr,
-		LastEndpoint: b.currentLastEndpoint(),
-		DecodeTPS:    b.decodeEMA,
-		MeasuredWt:   b.measuredWeightLocked(),
-		InflightIDs:  b.inflightIDSLocked(),
+		ID:            b.ID,
+		Endpoints:     append([]string(nil), b.Endpoints...),
+		Inflight:      b.inflight,
+		Capacity:      b.MaxConcurrency,
+		Weight:        b.Weight,
+		Requests:      b.requests,
+		Errors:        b.errors,
+		Model:         b.Model,
+		State:         b.state,
+		OpenUntil:     b.OpenUntilLocked(),
+		ProbeFails:    b.probeFails,
+		ReqFails:      b.reqFails,
+		LastProbe:     b.lastProbe,
+		LastProbeAt:   b.lastProbeAt,
+		LastErr:       b.lastErr,
+		LastEndpoint:  b.currentLastEndpoint(),
+		DecodeTPS:     b.decodeEMA,
+		DecodePureTPS: b.decodePureEMA,
+		MeasuredWt:    b.measuredWeightLocked(),
+		InflightIDs:   b.inflightIDSLocked(),
 	}
 }
 
@@ -766,18 +796,19 @@ func (b *Backend) OpenUntilLocked() time.Time {
 // unchanged restores this so an open circuit or a warm t/s history survives
 // the swap (the scheduler decides what counts as "unchanged").
 type StateSnapshot struct {
-	Inflight    int
-	Requests    int64
-	Errors      int64
-	ReqFails    int
-	ProbeFails  int
-	State       CircuitState
-	OpenedAt    time.Time
-	LastProbe   string
-	LastProbeAt time.Time
-	LastErr     string
-	DecodeEMA   float64
-	LastGood    int32 // endpoint index (-1: none yet)
+	Inflight      int
+	Requests      int64
+	Errors        int64
+	ReqFails      int
+	ProbeFails    int
+	State         CircuitState
+	OpenedAt      time.Time
+	LastProbe     string
+	LastProbeAt   time.Time
+	LastErr       string
+	DecodeEMA     float64
+	DecodePureEMA float64
+	LastGood      int32 // endpoint index (-1: none yet)
 }
 
 // Snapshot captures the live state under the backend's lock.
@@ -785,18 +816,19 @@ func (b *Backend) Snapshot() StateSnapshot {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return StateSnapshot{
-		Inflight:    b.inflight,
-		Requests:    b.requests,
-		Errors:      b.errors,
-		ReqFails:    b.reqFails,
-		ProbeFails:  b.probeFails,
-		State:       b.state,
-		OpenedAt:    b.openedAt,
-		LastProbe:   b.lastProbe,
-		LastProbeAt: b.lastProbeAt,
-		LastErr:     b.lastErr,
-		DecodeEMA:   b.decodeEMA,
-		LastGood:    b.lastGood.Load(),
+		Inflight:      b.inflight,
+		Requests:      b.requests,
+		Errors:        b.errors,
+		ReqFails:      b.reqFails,
+		ProbeFails:    b.probeFails,
+		State:         b.state,
+		OpenedAt:      b.openedAt,
+		LastProbe:     b.lastProbe,
+		LastProbeAt:   b.lastProbeAt,
+		LastErr:       b.lastErr,
+		DecodeEMA:     b.decodeEMA,
+		DecodePureEMA: b.decodePureEMA,
+		LastGood:      b.lastGood.Load(),
 	}
 }
 
@@ -817,6 +849,7 @@ func (b *Backend) RestoreState(s StateSnapshot) {
 	b.lastProbeAt = s.LastProbeAt
 	b.lastErr = s.LastErr
 	b.decodeEMA = s.DecodeEMA
+	b.decodePureEMA = s.DecodePureEMA
 	b.lastGood.Store(s.LastGood)
 }
 

@@ -284,3 +284,52 @@ func TestTranslateForceEffort(t *testing.T) {
 		t.Errorf("caller effort = %v, want low (passthrough)", m2["reasoning_effort"])
 	}
 }
+
+// TestTranslatePoolDefaultEffort verifies the three-tier effort priority:
+//  1. Node ForceEffort always wins
+//  2. Caller's reasoning_effort used when no node override
+//  3. Pool DefaultEffort fills in only when neither above applies
+func TestTranslatePoolDefaultEffort(t *testing.T) {
+	// Case 1: pool default + caller sends value → caller wins
+	b1, _ := New(Params{
+		ID: "pd1", Endpoints: []string{"http://x/v1"}, Model: "m", MaxConcurrency: 1,
+		DefaultEffort: "medium",
+	})
+	out1 := b1.Translate([]byte(`{"model":"m","reasoning_effort":"high"}`))
+	var m1 map[string]any
+	json.Unmarshal(out1, &m1)
+	if m1["reasoning_effort"] != "high" {
+		t.Errorf("pool default + caller: got %v, want high (caller wins over pool default)", m1["reasoning_effort"])
+	}
+
+	// Case 2: pool default + caller sends nothing → pool default applies
+	out2 := b1.Translate([]byte(`{"model":"m"}`))
+	var m2 map[string]any
+	json.Unmarshal(out2, &m2)
+	if m2["reasoning_effort"] != "medium" {
+		t.Errorf("pool default + no caller: got %v, want medium (pool default fills in)", m2["reasoning_effort"])
+	}
+
+	// Case 3: node override + pool default + caller → node wins
+	b3, _ := New(Params{
+		ID: "pd3", Endpoints: []string{"http://x/v1"}, Model: "m", MaxConcurrency: 1,
+		ForceEffort:   "low",
+		DefaultEffort: "medium",
+	})
+	out3 := b3.Translate([]byte(`{"model":"m","reasoning_effort":"high"}`))
+	var m3 map[string]any
+	json.Unmarshal(out3, &m3)
+	if m3["reasoning_effort"] != "low" {
+		t.Errorf("node override + pool default + caller: got %v, want low (node override wins)", m3["reasoning_effort"])
+	}
+
+	// Case 4: no pool default, no node override, caller sends nothing → passthrough (no field added)
+	b4, _ := New(Params{
+		ID: "pd4", Endpoints: []string{"http://x/v1"}, Model: "m", MaxConcurrency: 1,
+	})
+	body4 := `{"model":"m"}`
+	out4 := b4.Translate([]byte(body4))
+	if string(out4) != body4 {
+		t.Errorf("pure passthrough should be unchanged, got %s", out4)
+	}
+}

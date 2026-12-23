@@ -123,12 +123,16 @@ var validEfforts = map[string]bool{
 	"none": true, "low": true, "medium": true, "high": true, "xhigh": true,
 }
 
+// ValidEffort reports whether s is a recognised reasoning_effort value.
+func ValidEffort(s string) bool { return validEfforts[s] }
+
 // Pool is a caller-facing routing name plus its own inline node list
 // (DESIGN §4/§9). Pools are the only routing primitive: a request's model
 // field must name a pool; canonical model ids never resolve.
 type Pool struct {
-	Name  string `yaml:"name"`
-	Nodes []Node `yaml:"nodes"`
+	Name   string `yaml:"name"`
+	Effort string `yaml:"effort"` // default reasoning_effort for all nodes; empty = passthrough
+	Nodes  []Node `yaml:"nodes"`
 }
 
 // Endpoints returns the backend's normalized base URLs in dial order.
@@ -712,6 +716,10 @@ func (c *Config) normalize() error {
 			return fmt.Errorf("duplicate pool name %q", p.Name)
 		}
 		seenPool[p.Name] = true
+		p.Effort = strings.TrimSpace(p.Effort)
+		if p.Effort != "" && !validEfforts[p.Effort] {
+			return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", p.Name, p.Effort)
+		}
 		// An empty pool is a valid transient state: the admin plane creates
 		// pools before their first node exists. Routing to an empty (or
 		// fully-parked) pool fails fast at runtime (pool_empty — zero

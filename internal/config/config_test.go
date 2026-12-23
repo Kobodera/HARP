@@ -80,3 +80,17 @@ func TestMergePoolErrors(t *testing.T) {
 		t.Errorf("missing destination should error")
 	}
 }
+
+// TestValidEffort checks the exported effort validator.
+func TestValidEffort(t *testing.T) {
+	for _, ok := range []string{"none", "low", "medium", "high", "xhigh"} {
+		if !ValidEffort(ok) {
+			t.Errorf("ValidEffort(%q) = false, want true", ok)
+		}
+	}
+	for _, bad := range []string{"", "off", "LOW", "ultra", "max"} {
+		if ValidEffort(bad) {
+			t.Errorf("ValidEffort(%q) = true, want false", bad)
+		}
+	}
+}

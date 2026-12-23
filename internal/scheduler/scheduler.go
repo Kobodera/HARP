@@ -27,8 +27,9 @@ type Route struct {
 // Pool is the member set behind one caller-facing name: the backends built
 // from the pool's node definitions, in config order.
 type Pool struct {
-	Name  string
-	Nodes []*backend.Backend
+	Name   string
+	Effort string // pool-level default effort (from config)
+	Nodes  []*backend.Backend
 }
 
 // NodeDef is the config-level view of one node for /status reporting:
@@ -184,7 +185,7 @@ func (s *Scheduler) buildFleet(cfg *config.Config) *fleet {
 		overflowInflightRatio: cfg.OverflowInflightRatio(),
 	}
 	for _, pc := range cfg.Pools {
-		p := &Pool{Name: pc.Name}
+		p := &Pool{Name: pc.Name, Effort: pc.Effort}
 		for _, nc := range pc.Nodes {
 			id := pc.Name + "/" + nc.Name
 			def := NodeDef{
@@ -216,6 +217,7 @@ func (s *Scheduler) buildFleet(cfg *config.Config) *fleet {
 				DialTimeout:    cfg.DialTimeout(),
 				HealthPath:     nc.HealthPath,
 				ForceEffort:    nc.Effort,
+				DefaultEffort:  pc.Effort,
 				Compat: backend.Compat{
 					MaxTokensField:        nc.Compat.MaxTokensField,
 					SupportsDeveloperRole: nc.Compat.SupportsDeveloperRole,
@@ -393,6 +395,7 @@ func sameRouting(a, b *backend.Backend) bool {
 		a.MaxConcurrency == b.MaxConcurrency &&
 		a.Weight == b.Weight &&
 		a.ForceEffort == b.ForceEffort &&
+		a.DefaultEffort == b.DefaultEffort &&
 		a.APIKey == b.APIKey &&
 		a.HealthPath == b.HealthPath &&
 		eqStrings(a.Endpoints, b.Endpoints) &&
