@@ -80,6 +80,7 @@ func (a *Server) Handler() http.Handler {
 	// Structured fleet operations (no raw YAML anywhere). Ops mutate the
 	// draft and hot-reload live; nothing is persisted until save.
 	mux.HandleFunc("POST /api/pools", a.handleAddPool)
+	mux.HandleFunc("PATCH /api/pools/{name}", a.handleUpdatePool)
 	mux.HandleFunc("DELETE /api/pools/{name}", a.handleRemovePool)
 	mux.HandleFunc("POST /api/pools/{name}/nodes", a.handleAddNode)
 	mux.HandleFunc("PATCH /api/pools/{name}/nodes/{node}", a.handleUpdateNode)
@@ -432,7 +433,11 @@ func draftPoolSummary(cfg *config.Config) []map[string]any {
 				"enabled": n.IsEnabled(),
 			})
 		}
-		out = append(out, map[string]any{"name": p.Name, "nodes": nodes})
+		entry := map[string]any{"name": p.Name, "nodes": nodes}
+		if p.Effort != "" {
+			entry["effort"] = p.Effort
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -446,6 +451,30 @@ func (a *Server) handleAddPool(w http.ResponseWriter, r *http.Request) {
 	}
 	body, code := a.mutate("add pool", func(cfg *config.Config) error {
 		return cfg.AddPool(req.Name)
+	})
+	writeJSONCode(w, code, body)
+}
+
+func (a *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Effort *string `json:"effort"` // nil = leave unchanged; "" = clear to passthrough
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	body, code := a.mutate("update pool", func(cfg *config.Config) error {
+		pi := cfg.FindPool(name)
+		if pi < 0 {
+			return fmt.Errorf("pool %q not found", name)
+		}
+		if req.Effort != nil {
+			cfg.Pools[pi].Effort = strings.TrimSpace(*req.Effort)
+			if cfg.Pools[pi].Effort != "" && !config.ValidEffort(cfg.Pools[pi].Effort) {
+				return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", name, cfg.Pools[pi].Effort)
+			}
+		}
+		return nil
 	})
 	writeJSONCode(w, code, body)
 }

@@ -524,13 +524,20 @@ func (s *Server) recordDecode(b *backend.Backend, body []byte, secs float64) int
 		Usage struct {
 			CompletionTokens int `json:"completion_tokens"`
 		} `json:"usage"`
+		Timings struct {
+			PredictedPerSecond float64 `json:"predicted_per_second"`
+		} `json:"timings"`
 	}
 	tokens := 0
 	if json.Unmarshal(body, &m) == nil {
 		tokens = m.Usage.CompletionTokens
-	}
-	if tokens > 0 {
-		b.RecordDecode(tokens, secs)
+		if tokens > 0 {
+			b.RecordDecode(tokens, secs)
+		}
+		// Record pure decode speed if the server reported it (llama.cpp).
+		if m.Timings.PredictedPerSecond > 0 {
+			b.RecordDecodePure(m.Timings.PredictedPerSecond)
+		}
 	}
 	return tokens
 }
@@ -815,7 +822,7 @@ func (s *Server) streamForward(w http.ResponseWriter, r *http.Request, rid strin
 			return
 		}
 
-		class, errStr, tokens := s.relayStream(w, resp, probe.Model)
+		class, errStr, tokens, pureTPS := s.relayStream(w, resp, probe.Model)
 		resp.Body.Close()
 		// Duration must span the full relay (generation), not the
 		// response-header latency — streams commit headers immediately
@@ -825,6 +832,10 @@ func (s *Server) streamForward(w http.ResponseWriter, r *http.Request, rid strin
 		// produce misleading t/s values that poison routing weight.
 		if class == backend.ClassOK && tokens > 0 {
 			leased.B.RecordDecode(tokens, dur.Seconds())
+			// Record pure decode speed if the server reported it (llama.cpp).
+			if pureTPS > 0 {
+				leased.B.RecordDecodePure(pureTPS)
+			}
 		}
 		if class == backend.ClassTransport {
 			class = outcomeClass(r, class)
@@ -842,8 +853,9 @@ func (s *Server) streamForward(w http.ResponseWriter, r *http.Request, rid strin
 
 // relayStream copies a backend SSE response to the client, rewriting each
 // chunk's model field to the requested name. Returns the outcome class, any
-// error string, and the completion token count from usage (0 when absent).
-func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, requestedModel string) (class backend.Class, errStr string, tokens int) {
+// error string, the completion token count from usage, and the pure decode
+// speed if the server reported it (0 when absent).
+func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, requestedModel string) (class backend.Class, errStr string, tokens int, pureTPS float64) {
 	rc := http.NewResponseController(w)
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -862,13 +874,19 @@ func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, request
 						tokens = int(ct)
 					}
 				}
+				// Extract pure decode speed if present (llama.cpp timings).
+				if t, ok := m["timings"].(map[string]any); ok {
+					if pps, ok := t["predicted_per_second"].(float64); ok && pps > 0 {
+						pureTPS = pps
+					}
+				}
 			}
 		}
 		if _, err := w.Write(out); err != nil {
-			return backend.ClassTransport, err.Error(), tokens // client gone
+			return backend.ClassTransport, err.Error(), tokens, pureTPS // client gone
 		}
 		if _, err := w.Write([]byte("\n")); err != nil {
-			return backend.ClassTransport, err.Error(), tokens
+			return backend.ClassTransport, err.Error(), tokens, pureTPS
 		}
 		rc.Flush()
 	}
@@ -876,9 +894,9 @@ func (s *Server) relayStream(w http.ResponseWriter, resp *http.Response, request
 		// Backend died mid-stream: best-effort error event, then close.
 		fmt.Fprintf(w, "data: {\"error\":{\"message\":%q,\"type\":\"proxy_error\",\"code\":\"stream_interrupted\"}}\n\n", err.Error())
 		rc.Flush()
-		return backend.ClassTransport, err.Error(), tokens
+		return backend.ClassTransport, err.Error(), tokens, pureTPS
 	}
-	return backend.ClassOK, "", tokens
+	return backend.ClassOK, "", tokens, pureTPS
 }
 
 func sseDataPayload(line []byte) ([]byte, bool) {
@@ -1073,14 +1091,15 @@ func (s *Server) StatusPayload() map[string]any {
 				}
 				return 0
 			}(),
-			"requests":       st.Requests,
-			"errors":         st.Errors,
-			"probe_fails":    st.ProbeFails,
-			"req_fails":      st.ReqFails,
-			"last_endpoint":  st.LastEndpoint,
-			"avg_decode_tps": st.DecodeTPS,
-			"inflight_ids":   st.InflightIDs,
-			"degraded":       s.sched.BackendDegraded(st.ID),
+			"requests":            st.Requests,
+			"errors":              st.Errors,
+			"probe_fails":         st.ProbeFails,
+			"req_fails":           st.ReqFails,
+			"last_endpoint":       st.LastEndpoint,
+			"avg_decode_tps":      st.DecodeTPS,
+			"avg_decode_pure_tps": st.DecodePureTPS,
+			"inflight_ids":        st.InflightIDs,
+			"degraded":            s.sched.BackendDegraded(st.ID),
 			// Configured shape (for the admin edit forms):
 			"base_urls":       d.BaseURLs,
 			"enabled":         true,
@@ -1100,6 +1119,9 @@ func (s *Server) StatusPayload() map[string]any {
 		if b.ForceEffort != "" {
 			row["force_effort"] = b.ForceEffort
 		}
+		if b.DefaultEffort != "" {
+			row["default_effort"] = b.DefaultEffort
+		}
 		if st.LastProbe != "" {
 			row["last_probe"] = st.LastProbe
 			row["last_probe_at"] = st.LastProbeAt.UTC().Format(time.RFC3339)
@@ -1113,7 +1135,11 @@ func (s *Server) StatusPayload() map[string]any {
 
 	pools := map[string]any{}
 	for _, p := range s.sched.Pools() {
-		pools[p.Name] = map[string]any{"nodes": poolNodes[p.Name]}
+		entry := map[string]any{"nodes": poolNodes[p.Name]}
+		if p.Effort != "" {
+			entry["effort"] = p.Effort
+		}
+		pools[p.Name] = entry
 	}
 
 	depth, oldest := s.sched.QueueStats()
