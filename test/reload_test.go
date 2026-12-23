@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -381,6 +382,76 @@ pools:
 	}
 	if f1.RequestCount() != 1 {
 		t.Fatalf("fake saw %d requests, want exactly 1 (no retry after reload)", f1.RequestCount())
+	}
+}
+
+// TestReloadNoOverAdmissionUnderDeepQueue: a reload that leaves the pool
+// unchanged must not let the backend exceed max_concurrency while queued
+// waiters exist. The replacement adopts the outgoing slot channel, so old
+// in-flight leases and new acquisitions count against one capacity; the
+// fake's overserved tripwire and MaxConcurrency record catch violations.
+func TestReloadNoOverAdmissionUnderDeepQueue(t *testing.T) {
+	f := fakebackend.New("one", testModel, 1, 300*time.Millisecond)
+	defer f.Close()
+
+	cfgText := fmt.Sprintf(`
+listen: "127.0.0.1:0"
+pools:
+  - name: qwen-pool
+    nodes:
+      - name: one
+        model: "%s"
+        base_urls: ["%s"]
+        max_concurrency: 1
+affinity:
+  enabled: false
+`, testModel, f.BaseURL())
+
+	p := startProxy(t, cfgText)
+
+	// Saturate: one request in flight, the rest queued (hold mode, depth 64).
+	const n = 6
+	var wg sync.WaitGroup
+	codes := make(chan int, n+8) // room for the post-reload arrivals too
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, _ := postRaw(t, p, chatBody("qwen-pool"))
+			codes <- resp.StatusCode
+		}()
+	}
+	time.Sleep(120 * time.Millisecond) // 1 in flight, 5 queued
+
+	// Reload with an identical fleet: reuse path — the new generation must
+	// adopt the outgoing semaphore instead of opening a second one.
+	reloadTo(t, p, cfgText)
+
+	// NEW arrivals after the reload route to the new generation while the
+	// old generation still holds its in-flight lease. Without semaphore
+	// adoption these two instances each grant a slot → 2 concurrent at the
+	// fake (the over-admission the fix prevents).
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, _ := postRaw(t, p, chatBody("qwen-pool"))
+			codes <- resp.StatusCode
+		}()
+	}
+
+	wg.Wait()
+	close(codes)
+	for c := range codes {
+		if c != http.StatusOK {
+			t.Fatalf("request after reload: %d, want 200", c)
+		}
+	}
+	if f.Overserved() != 0 {
+		t.Fatalf("backend saw %d over-subscribed requests (max_concurrency exceeded after reload)", f.Overserved())
+	}
+	if mc := f.MaxConcurrency(); mc > 1 {
+		t.Fatalf("backend observed %d concurrent requests, want <= 1", mc)
 	}
 }
 

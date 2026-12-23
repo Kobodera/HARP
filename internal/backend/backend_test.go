@@ -333,3 +333,24 @@ func TestTranslatePoolDefaultEffort(t *testing.T) {
 		t.Errorf("pure passthrough should be unchanged, got %s", out4)
 	}
 }
+
+// TestAdoptSemaphore: the slot channel is shared across generations. A
+// lease held by the retired instance must count against the replacement's
+// capacity, and a release on one generation frees the slot for the other.
+func TestAdoptSemaphore(t *testing.T) {
+	b1, _ := New(Params{ID: "g1", Endpoints: []string{"http://x/v1"}, Model: "m", MaxConcurrency: 2})
+	b2, _ := New(Params{ID: "g2", Endpoints: []string{"http://x/v1"}, Model: "m", MaxConcurrency: 2})
+	b2.AdoptSemaphore(b1)
+
+	if !b1.TryAcquire() || !b1.TryAcquire() {
+		t.Fatal("gen-1 should take both slots of the shared channel")
+	}
+	if b2.TryAcquire() {
+		t.Fatal("gen-2 acquired beyond the shared capacity (adoption broken)")
+	}
+	b1.Release() // retired generation frees a lease
+	if !b2.TryAcquire() {
+		t.Fatal("gen-2 should acquire once gen-1 releases")
+	}
+	b2.Release()
+}

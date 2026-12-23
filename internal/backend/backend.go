@@ -264,6 +264,14 @@ func (b *Backend) Acquire(ctx context.Context) error {
 // Release gives a slot back. Must mirror a successful Acquire exactly once.
 func (b *Backend) Release() { <-b.sem }
 
+// AdoptSemaphore takes over the outgoing instance's slot channel so that
+// requests already in flight on it and new requests on the replacement count
+// against ONE max_concurrency. Only call when capacities are equal (the
+// reload reuse path guarantees this via sameRouting). Safe in Go because
+// sem is never closed and Backend has no Dispose: retired instances release
+// into the shared channel until their leases drain, then the channel is GC'd.
+func (b *Backend) AdoptSemaphore(ob *Backend) { b.sem = ob.sem }
+
 // MarkStarted records that a request began using its slot. rid identifies the
 // request for the dashboard's in-flight job list ("" = untracked).
 func (b *Backend) MarkStarted(rid string) {

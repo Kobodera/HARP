@@ -312,6 +312,12 @@ func (s *Scheduler) Reload(cfg *config.Config) (res ReloadResult, err error) {
 			continue
 		}
 		nb.RestoreState(ob.Snapshot())
+		// Share the slot channel across generations: the retired instance
+		// keeps releasing its in-flight leases into it while the replacement
+		// acquires from it, so total concurrency stays <= max_concurrency
+		// (sameRouting guarantees equal capacity here). The Created path
+		// (capacity/routing change) keeps a fresh channel by design.
+		nb.AdoptSemaphore(ob)
 		cand.byID[nb.ID] = nb // reuse the live instance
 		res.Reused = append(res.Reused, nb.ID)
 	}
