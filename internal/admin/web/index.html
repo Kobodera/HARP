@@ -240,6 +240,21 @@ let decodeMode = localStorage.getItem('harp-decode-mode') || 'pure'; // 'effecti
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+// fmtUptime renders a seconds count as a human duration, dropping leading
+// zero units: "3d 4h 12m", "1h 2m 3s", "5m 6s", "42s".
+function fmtUptime(totalSec) {
+  let s = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const d = Math.floor(s / 86400); s %= 86400;
+  const h = Math.floor(s / 3600);  s %= 3600;
+  const m = Math.floor(s / 60);    s %= 60;
+  const parts = [];
+  if (d) parts.push(d + 'd');
+  if (h) parts.push(h + 'h');
+  if (m) parts.push(m + 'm');
+  if (s || parts.length === 0) parts.push(s + 's');
+  return parts.join(' ');
+}
+
 function showErr(m) { $('err').textContent = m; $('err').style.display = 'block'; $('msg').style.display = 'none'; }
 function showMsg(m) { $('msg').textContent = m; $('msg').style.display = 'block'; $('err').style.display = 'none';
   setTimeout(() => { $('msg').style.display = 'none'; }, 4000); }
@@ -340,7 +355,7 @@ function render(st) {
   // Capture committed state on first load (before any draft ops).
   if (!committedSnapshot) captureCommitted(st);
 
-  $('meta').textContent = `uptime ${Math.floor(st.uptime_s / 60)}m ${st.uptime_s % 60}s · listen ${st.listen}`;
+  $('meta').textContent = `uptime ${fmtUptime(st.uptime_s)} · listen ${st.listen}`;
   const q = st.queue || {}, a = st.affinity || {};
   $('topkv').innerHTML = `
     <span>queue <b>${q.depth ?? 0}</b>/${q.max_depth ?? '?'} (${esc(q.mode ?? '')})</span>
