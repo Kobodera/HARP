@@ -6,6 +6,11 @@ Ollama boxes at one address and Harp turns them into a resilient pool: route by
 model name, balance load, fail over dead nodes, and keep conversations sticky —
 all behind the OpenAI API your clients already speak.
 
+![HARP dashboard](docs/images/dashboard.png)
+
+*The admin dashboard: live pool/node health, decode throughput, and hot-reload
+editing (localhost-only).*
+
 ## Why
 
 Running local inference usually means several machines, each exposing its own
@@ -27,6 +32,9 @@ one dies. Harp sits in front and makes the fleet behave as one service:
   optional congestion-aware overflow to a faster free node.
 - **Multi-address nodes** — list several URLs per node (e.g. Ethernet + WiFi);
   Harp follows the last one that answered.
+- **Pool display names** — give a pool a human-readable label; it flows to
+  clients via `/v1/models` (`display_name`) while the routing alias stays the
+  pool name.
 - **Live dashboard** — a localhost-only web UI to edit pools/nodes, watch health
   and throughput, and hot-reload without dropping in-flight requests.
 - **OpenAI-compatible** — `/v1/chat/completions` (streaming included) and
@@ -89,13 +97,34 @@ curl http://localhost:8787/v1/chat/completions \
 
 Streaming works the same as any OpenAI client (`"stream": true`).
 
+One Harp instance can serve **multiple pools**, and each pool's **nodes** can
+run different models and engines. Agents and clients pick a pool by setting
+`model` to that pool's name; Harp forwards each request to a healthy node in
+that pool, rewriting the `model` field to whatever that node is configured
+with:
+
+![Multiple pools with different models](docs/images/multi-pool.png)
+
+*Two pools side by side: `Qwen4-35B-A3B (qwen)` spread across three nodes —
+which actually run three different model variants (`qwen4-35b-a3b-ud-q4_k_xl`,
+`qwen4`, `qwen4-35b-a3b`) — and `Qwen3.8-flash-next (guga)` on a single node.
+Clients choose between pools by name; the admin bar at the top shows the
+draft workflow: edits accumulate as "unsaved changes" until you Save & reload
+(or Discard).*
+
 ### 5. Manage the fleet
 
 Open **http://127.0.0.1:8788** to add/edit pools and nodes, watch live health
 and decode throughput, and hot-reload changes without dropping requests. The
 admin plane binds to **localhost only** — editing power never crosses the
 network. You can also build your whole fleet from the dashboard: run Harp with
-the starter config, then add nodes through the UI.
+the starter config, then add nodes through the UI. Double-click a pool header
+to give it a display name for clients.
+
+![HARP dashboard under load](docs/images/dashboard-active.jpg)
+
+*Every node in the pool serving: live jobs, in-flight capacity bars, and
+per-node decode throughput — refreshed every 3 seconds.*
 
 ## Configuration
 
