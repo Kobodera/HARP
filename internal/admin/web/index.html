@@ -25,7 +25,8 @@
           border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
   .pool.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(91,140,255,.35); }
   .pool-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .pool-head h3 { margin: 0; font-size: 15px; user-select: none; cursor: pointer; }
+  .pool-head h3 { margin: 0; font-size: 15px; user-select: none; }
+  .pool-head h3.editable { cursor: pointer; }
   .pool-head .tag { color: var(--dim); font-weight: normal; font-size: 12.5px; }
   .pool-head .spacer { flex: 1; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -366,10 +367,11 @@ function render(st) {
     const poolChanged = isPoolChanged(name);
     const rawDisplayName = (statusCache && statusCache.pools && statusCache.pools[name] && statusCache.pools[name].display_name) || '';
     const displayName = rawDisplayName ? `${esc(rawDisplayName)} (${esc(name)})` : esc(name);
+    const h3Class = isAdmin ? 'editable' : '';
     const dblclick = isAdmin ? ` ondblclick="event.preventDefault(); editPoolDisplayName('${esc(name)}')"` : '';
     html += `<div class="pool ${poolChanged ? 'changed' : ''}" data-pool="${esc(name)}">
       <div class="pool-head">
-        <h3${dblclick} title="${isAdmin ? 'Double-click to edit display name' : ''}">${displayName}</h3>
+        <h3 class="${h3Class}"${dblclick} title="${isAdmin ? 'Double-click to edit display name' : ''}">${displayName}</h3>
         <span class="tag">${upCount}/${nodes.length} up</span>${effortBadge}
         <span class="spacer"></span>${addBtn}${delBtn}
       </div>`;
