@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // mkPool builds a Pool with the given node names (no endpoints, no parsed
 // durations — enough for the structural operations under test).
@@ -108,5 +112,60 @@ func TestValidEffort(t *testing.T) {
 		if got := NormalizeEffort(in); got != want {
 			t.Errorf("NormalizeEffort(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestLoadNormalizesEffortCase: effort typed in any case is accepted and
+// stored lowercase, on BOTH the pool and node paths. These two used to
+// diverge — the node path normalized while the pool path validated
+// case-sensitively, so "LOW" worked via the admin API but was rejected in a
+// config file. Guard both together so the asymmetry cannot return.
+func TestLoadNormalizesEffortCase(t *testing.T) {
+	const yamlDoc = `
+listen: "127.0.0.1:0"
+pools:
+  - name: upper-pool
+    effort: HIGH
+    nodes:
+      - name: n1
+        model: m
+        base_urls: ["http://127.0.0.1:1/v1"]
+        max_concurrency: 1
+        effort: XHIGH
+      - name: n2
+        model: m
+        base_urls: ["http://127.0.0.1:2/v1"]
+        max_concurrency: 1
+        effort: " Low "
+`
+	dir := t.TempDir()
+	path := dir + "/harp.yaml"
+	if err := os.WriteFile(path, []byte(yamlDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := c.Pools[0].Effort; got != "high" {
+		t.Errorf("pool effort = %q, want %q (config load must normalize case)", got, "high")
+	}
+	if got := c.Pools[0].Nodes[0].Effort; got != "xhigh" {
+		t.Errorf("node n1 effort = %q, want %q", got, "xhigh")
+	}
+	if got := c.Pools[0].Nodes[1].Effort; got != "low" {
+		t.Errorf("node n2 effort = %q, want %q (trim + lowercase)", got, "low")
+	}
+
+	// An invalid pool effort is still rejected — normalization must not turn
+	// into blanket acceptance.
+	badDoc := strings.Replace(yamlDoc, `    effort: HIGH`, `    effort: bogus`, 1)
+	badPath := dir + "/bad.yaml"
+	if err := os.WriteFile(badPath, []byte(badDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(badPath); err == nil {
+		t.Error("Load accepted an invalid pool effort; want an error")
 	}
 }

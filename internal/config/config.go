@@ -723,7 +723,7 @@ func (c *Config) normalize() error {
 			return fmt.Errorf("duplicate pool name %q", p.Name)
 		}
 		seenPool[p.Name] = true
-		p.Effort = strings.TrimSpace(p.Effort)
+		p.Effort = NormalizeEffort(p.Effort)
 		if p.Effort != "" && !validEfforts[p.Effort] {
 			return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", p.Name, p.Effort)
 		}
