@@ -25,7 +25,7 @@
           border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
   .pool.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(91,140,255,.35); }
   .pool-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .pool-head h3 { margin: 0; font-size: 15px; }
+  .pool-head h3 { margin: 0; font-size: 15px; user-select: none; cursor: pointer; }
   .pool-head .tag { color: var(--dim); font-weight: normal; font-size: 12.5px; }
   .pool-head .spacer { flex: 1; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -364,11 +364,12 @@ function render(st) {
       ? ` <span class="model" style="cursor:${isAdmin ? 'pointer' : 'default'}" ${isAdmin ? `onclick="editPoolEffort('${esc(name)}')"` : ''}>effort:${esc(poolEffort)}</span>`
       : (isAdmin ? ` <span class="model" style="color:var(--dim);cursor:pointer" onclick="editPoolEffort('${esc(name)}')">effort:passthrough</span>` : '');
     const poolChanged = isPoolChanged(name);
-    const displayName = (statusCache && statusCache.pools && statusCache.pools[name] && statusCache.pools[name].display_name) || name;
-    const dblclick = isAdmin ? ` ondblclick="editPoolDisplayName('${esc(name)}')"` : '';
+    const rawDisplayName = (statusCache && statusCache.pools && statusCache.pools[name] && statusCache.pools[name].display_name) || '';
+    const displayName = rawDisplayName ? `${esc(rawDisplayName)} (${esc(name)})` : esc(name);
+    const dblclick = isAdmin ? ` ondblclick="event.preventDefault(); editPoolDisplayName('${esc(name)}')"` : '';
     html += `<div class="pool ${poolChanged ? 'changed' : ''}" data-pool="${esc(name)}">
       <div class="pool-head">
-        <h3${dblclick} title="${isAdmin ? 'Double-click to edit display name' : ''}">${esc(displayName)}</h3>
+        <h3${dblclick} title="${isAdmin ? 'Double-click to edit display name' : ''}">${displayName}</h3>
         <span class="tag">${upCount}/${nodes.length} up</span>${effortBadge}
         <span class="spacer"></span>${addBtn}${delBtn}
       </div>`;
