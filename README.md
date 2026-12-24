@@ -107,10 +107,9 @@ with:
 
 *Two pools side by side: `Qwen4-35B-A3B (qwen)` spread across three nodes —
 which actually run three different model variants (`qwen4-35b-a3b-ud-q4_k_xl`,
-`qwen4`, `qwen4-35b-a3b`) — and `Qwen3.8-flash-next (guga)` on a single node.
-Clients choose between pools by name; the admin bar at the top shows the
-draft workflow: edits accumulate as "unsaved changes" until you Save & reload
-(or Discard).*
+`qwen4`, `qwen4-35b-a3b`) — and a single-node `guga` pool. Clients choose
+between pools by name; the admin bar at the top shows the draft workflow: edits
+accumulate as "unsaved changes" until you Save & reload (or Discard).*
 
 ### 5. Manage the fleet
 
@@ -121,7 +120,7 @@ network. You can also build your whole fleet from the dashboard: run Harp with
 the starter config, then add nodes through the UI. Double-click a pool header
 to give it a display name for clients.
 
-![HARP dashboard under load](docs/images/dashboard-active.jpg)
+![HARP dashboard under load](docs/images/dashboard-active.png)
 
 *Every node in the pool serving: live jobs, in-flight capacity bars, and
 per-node decode throughput — refreshed every 3 seconds.*
