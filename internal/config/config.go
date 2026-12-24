@@ -130,9 +130,10 @@ func ValidEffort(s string) bool { return validEfforts[s] }
 // (DESIGN §4/§9). Pools are the only routing primitive: a request's model
 // field must name a pool; canonical model ids never resolve.
 type Pool struct {
-	Name   string `yaml:"name"`
-	Effort string `yaml:"effort"` // default reasoning_effort for all nodes; empty = passthrough
-	Nodes  []Node `yaml:"nodes"`
+	Name        string `yaml:"name"`
+	DisplayName string `yaml:"display_name,omitempty"` // human-readable label for UIs; empty = use Name
+	Effort      string `yaml:"effort"`                 // default reasoning_effort for all nodes; empty = passthrough
+	Nodes       []Node `yaml:"nodes"`
 }
 
 // Endpoints returns the backend's normalized base URLs in dial order.

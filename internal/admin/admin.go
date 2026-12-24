@@ -437,6 +437,9 @@ func draftPoolSummary(cfg *config.Config) []map[string]any {
 		if p.Effort != "" {
 			entry["effort"] = p.Effort
 		}
+		if p.DisplayName != "" {
+			entry["display_name"] = p.DisplayName
+		}
 		out = append(out, entry)
 	}
 	return out
@@ -458,7 +461,8 @@ func (a *Server) handleAddPool(w http.ResponseWriter, r *http.Request) {
 func (a *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req struct {
-		Effort *string `json:"effort"` // nil = leave unchanged; "" = clear to passthrough
+		Effort      *string `json:"effort"`       // nil = leave unchanged; "" = clear to passthrough
+		DisplayName *string `json:"display_name"` // nil = leave unchanged; "" = clear (use Name)
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -473,6 +477,9 @@ func (a *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 			if cfg.Pools[pi].Effort != "" && !config.ValidEffort(cfg.Pools[pi].Effort) {
 				return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", name, cfg.Pools[pi].Effort)
 			}
+		}
+		if req.DisplayName != nil {
+			cfg.Pools[pi].DisplayName = strings.TrimSpace(*req.DisplayName)
 		}
 		return nil
 	})

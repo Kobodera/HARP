@@ -27,9 +27,10 @@ type Route struct {
 // Pool is the member set behind one caller-facing name: the backends built
 // from the pool's node definitions, in config order.
 type Pool struct {
-	Name   string
-	Effort string // pool-level default effort (from config)
-	Nodes  []*backend.Backend
+	Name        string
+	DisplayName string // human-readable label for UIs; empty = use Name
+	Effort      string // pool-level default effort (from config)
+	Nodes       []*backend.Backend
 }
 
 // NodeDef is the config-level view of one node for /status reporting:
@@ -185,7 +186,7 @@ func (s *Scheduler) buildFleet(cfg *config.Config) *fleet {
 		overflowInflightRatio: cfg.OverflowInflightRatio(),
 	}
 	for _, pc := range cfg.Pools {
-		p := &Pool{Name: pc.Name, Effort: pc.Effort}
+		p := &Pool{Name: pc.Name, DisplayName: pc.DisplayName, Effort: pc.Effort}
 		for _, nc := range pc.Nodes {
 			id := pc.Name + "/" + nc.Name
 			def := NodeDef{
@@ -455,10 +456,23 @@ func (s *Scheduler) Resolve(pool string) (*Route, error) {
 	return nil, fmt.Errorf("unknown model %q", pool)
 }
 
-// AvailableModels lists requestable names: the bare pool names, in config
-// order (DESIGN §5.2).
-func (s *Scheduler) AvailableModels() []string {
-	return append([]string(nil), s.fleet.Load().poolOrder...)
+// ModelInfo is the requestable model entry: the pool name (used as the
+// model id in requests) and an optional human-readable display name for UIs.
+type ModelInfo struct {
+	Name        string
+	DisplayName string // empty = use Name
+}
+
+// AvailableModels lists requestable models: the bare pool names, in config
+// order (DESIGN §5.2), with optional display names.
+func (s *Scheduler) AvailableModels() []ModelInfo {
+	f := s.fleet.Load()
+	out := make([]ModelInfo, 0, len(f.poolOrder))
+	for _, name := range f.poolOrder {
+		p := f.pools[name]
+		out = append(out, ModelInfo{Name: name, DisplayName: p.DisplayName})
+	}
+	return out
 }
 
 // Leased is an acquired slot. Rel must be called exactly once with the

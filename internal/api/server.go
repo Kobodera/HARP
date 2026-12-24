@@ -397,10 +397,19 @@ func requestID() string {
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	ids := s.sched.AvailableModels()
-	data := make([]map[string]any, 0, len(ids))
-	for _, id := range ids {
-		data = append(data, map[string]any{"id": id, "object": "model", "owned_by": "harp"})
+	models := s.sched.AvailableModels()
+	data := make([]map[string]any, 0, len(models))
+	for _, m := range models {
+		display := m.DisplayName
+		if display == "" {
+			display = m.Name
+		}
+		data = append(data, map[string]any{
+			"id":           m.Name,
+			"object":       "model",
+			"owned_by":     "harp",
+			"display_name": display,
+		})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
@@ -1138,6 +1147,9 @@ func (s *Server) StatusPayload() map[string]any {
 		entry := map[string]any{"nodes": poolNodes[p.Name]}
 		if p.Effort != "" {
 			entry["effort"] = p.Effort
+		}
+		if p.DisplayName != "" {
+			entry["display_name"] = p.DisplayName
 		}
 		pools[p.Name] = entry
 	}
