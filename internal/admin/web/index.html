@@ -710,11 +710,11 @@ async function addPool() {
 async function editPoolEffort(poolName) {
   const p = (statusCache && statusCache.pools || {})[poolName];
   const current = (p && p.effort) || '';
-  const val = prompt(`Pool "${poolName}" default effort:\n(none, low, medium, high, xhigh, or empty for passthrough)\nLeave empty to clear.`, current);
+  const val = prompt(`Pool "${poolName}" default effort:\n(none, low, medium, high, xhigh, or empty for passthrough)\nLeave empty to clear. Case-insensitive.`, current);
   if (val === null) return; // cancelled
-  const trimmed = val.trim();
+  const trimmed = val.trim().toLowerCase();
   if (trimmed && !['none','low','medium','high','xhigh'].includes(trimmed)) {
-    showErr(`invalid effort "${trimmed}" — use none, low, medium, high, or xhigh`);
+    showErr(`invalid effort "${val.trim()}" — use none, low, medium, high, or xhigh`);
     return;
   }
   try {

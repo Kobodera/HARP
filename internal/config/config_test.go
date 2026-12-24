@@ -81,16 +81,32 @@ func TestMergePoolErrors(t *testing.T) {
 	}
 }
 
-// TestValidEffort checks the exported effort validator.
+// TestValidEffort checks the exported effort validator. Matching is
+// case-insensitive and trims surrounding whitespace, so "Low" and " high "
+// are accepted; NormalizeEffort canonicalizes them for storage.
 func TestValidEffort(t *testing.T) {
 	for _, ok := range []string{"none", "low", "medium", "high", "xhigh"} {
 		if !ValidEffort(ok) {
 			t.Errorf("ValidEffort(%q) = false, want true", ok)
 		}
 	}
-	for _, bad := range []string{"", "off", "LOW", "ultra", "max"} {
+	// Case and whitespace variants are valid.
+	for _, ok := range []string{"LOW", "High", "  low  ", "XHIGH", "None"} {
+		if !ValidEffort(ok) {
+			t.Errorf("ValidEffort(%q) = false, want true (case-insensitive)", ok)
+		}
+	}
+	for _, bad := range []string{"", "off", "ultra", "max", "lOW2"} {
 		if ValidEffort(bad) {
 			t.Errorf("ValidEffort(%q) = true, want false", bad)
+		}
+	}
+	// NormalizeEffort canonicalizes to the stored form.
+	for in, want := range map[string]string{
+		"LOW": "low", " High ": "high", "XHIGH": "xhigh", "": "", "  low ": "low",
+	} {
+		if got := NormalizeEffort(in); got != want {
+			t.Errorf("NormalizeEffort(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

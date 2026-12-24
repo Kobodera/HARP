@@ -473,9 +473,9 @@ func (a *Server) handleUpdatePool(w http.ResponseWriter, r *http.Request) {
 			return fmt.Errorf("pool %q not found", name)
 		}
 		if req.Effort != nil {
-			cfg.Pools[pi].Effort = strings.TrimSpace(*req.Effort)
+			cfg.Pools[pi].Effort = config.NormalizeEffort(*req.Effort)
 			if cfg.Pools[pi].Effort != "" && !config.ValidEffort(cfg.Pools[pi].Effort) {
-				return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", name, cfg.Pools[pi].Effort)
+				return fmt.Errorf("pool %q: effort %q is not one of none, low, medium, high, xhigh", name, *req.Effort)
 			}
 		}
 		if req.DisplayName != nil {

@@ -118,13 +118,19 @@ type Node struct {
 
 // validEfforts is the reasoning_effort vocabulary this fleet's servers
 // understand. Extending it is a one-line change when a future model needs
-// another spelling.
+// another spelling. Keys are lowercase; NormalizeEffort canonicalizes input.
 var validEfforts = map[string]bool{
 	"none": true, "low": true, "medium": true, "high": true, "xhigh": true,
 }
 
 // ValidEffort reports whether s is a recognised reasoning_effort value.
-func ValidEffort(s string) bool { return validEfforts[s] }
+// Case-insensitive: "Low", "HIGH", and "low" are all valid.
+func ValidEffort(s string) bool { return validEfforts[strings.ToLower(strings.TrimSpace(s))] }
+
+// NormalizeEffort returns the canonical lowercase form of an effort value,
+// or "" if s is empty. Callers should store the normalized form so config
+// files and API responses stay consistent regardless of how it was typed.
+func NormalizeEffort(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 // Pool is a caller-facing routing name plus its own inline node list
 // (DESIGN §4/§9). Pools are the only routing primitive: a request's model
@@ -795,7 +801,7 @@ func (n *Node) normalize(pool string) error {
 	if n.Model == "" {
 		return fmt.Errorf("node %q: model is required", label)
 	}
-	n.Effort = strings.TrimSpace(n.Effort)
+	n.Effort = NormalizeEffort(n.Effort)
 	if n.Effort != "" && !validEfforts[n.Effort] {
 		return fmt.Errorf("node %q: effort %q is not one of none, low, medium, high, xhigh", label, n.Effort)
 	}
