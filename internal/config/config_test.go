@@ -169,3 +169,43 @@ pools:
 		t.Error("Load accepted an invalid pool effort; want an error")
 	}
 }
+
+// TestSaveRoundTripsPoolFields: Save must write pool DisplayName and Effort
+// back to disk. forSave used to copy only Name, so both fields were dropped
+// on save — the write reported success but a restart silently lost them.
+func TestSaveRoundTripsPoolFields(t *testing.T) {
+	const yamlDoc = `
+listen: "127.0.0.1:0"
+pools:
+  - name: p
+    display_name: My Pool
+    effort: low
+    nodes:
+      - name: n1
+        model: m
+        base_urls: ["http://127.0.0.1:1/v1"]
+        max_concurrency: 1
+`
+	dir := t.TempDir()
+	src, dst := dir+"/in.yaml", dir+"/out.yaml"
+	if err := os.WriteFile(src, []byte(yamlDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(src)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := c.Save(dst); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	c2, err := Load(dst)
+	if err != nil {
+		t.Fatalf("Load after save: %v", err)
+	}
+	if got := c2.Pools[0].DisplayName; got != "My Pool" {
+		t.Errorf("DisplayName after round-trip = %q, want %q", got, "My Pool")
+	}
+	if got := c2.Pools[0].Effort; got != "low" {
+		t.Errorf("Effort after round-trip = %q, want %q", got, "low")
+	}
+}

@@ -327,7 +327,10 @@ func (c *Config) forSave() Config {
 	}
 	out.Pools = make([]Pool, 0, len(c.Pools))
 	for _, p := range c.Pools {
-		np := Pool{Name: p.Name, Nodes: make([]Node, 0, len(p.Nodes))}
+		// Copy every persisted pool field: DisplayName and Effort were
+		// dropped here, so saving never wrote them to disk and a restart
+		// silently lost them.
+		np := Pool{Name: p.Name, DisplayName: p.DisplayName, Effort: p.Effort, Nodes: make([]Node, 0, len(p.Nodes))}
 		for _, n := range p.Nodes {
 			nn := Node{
 				Name:           n.Name,
